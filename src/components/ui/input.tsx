@@ -1,0 +1,32 @@
+import * as React from "react";
+import { cn } from "@/lib/utils/cn";
+
+export const Input = React.forwardRef<
+  HTMLInputElement,
+  React.InputHTMLAttributes<HTMLInputElement>
+>(({ className, ...props }, ref) => (
+  <input
+    ref={ref}
+    className={cn(
+      "flex h-11 w-full rounded-lg border border-separator bg-[#0a0a0a] px-3 text-[16px] text-fg placeholder:text-fg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+      className,
+    )}
+    {...props}
+  />
+));
+Input.displayName = "Input";
+
+export const Textarea = React.forwardRef<
+  HTMLTextAreaElement,
+  React.TextareaHTMLAttributes<HTMLTextAreaElement>
+>(({ className, ...props }, ref) => (
+  <textarea
+    ref={ref}
+    className={cn(
+      "flex min-h-[96px] w-full rounded-lg border border-separator bg-[#0a0a0a] px-3 py-3 text-[16.5px] text-fg placeholder:text-fg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent resize-y",
+      className,
+    )}
+    {...props}
+  />
+));
+Textarea.displayName = "Textarea";
