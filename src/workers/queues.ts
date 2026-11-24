@@ -10,45 +10,48 @@ import {
 } from "@/lib/media/storage";
 import { markVideoReady } from "@/lib/modules/videos";
 
-const redisUrl = process.env.REDIS_URL ?? "redis://127.0.0.1:6379";
+const redisUrl = process.env.REDIS_URL ?? "";
 
 let connection: IORedis | null = null;
+let pdfQueue: Queue | null = null;
+let videoQueue: Queue | null = null;
+let notifyQueue: Queue | null = null;
 
-function getConnection() {
+function getConnection(): IORedis | null {
+  if (!redisUrl) return null;
   if (!connection) {
-    connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
+    connection = new IORedis(redisUrl, {
+      maxRetriesPerRequest: null,
+      lazyConnect: true,
+      enableOfflineQueue: false,
+    });
   }
   return connection;
 }
 
-export const pdfQueue = new Queue("pdf-process", {
-  connection: getConnection(),
-});
-export const videoQueue = new Queue("video-process", {
-  connection: getConnection(),
-});
-export const notifyQueue = new Queue("notifications", {
-  connection: getConnection(),
-});
-
-export async function enqueuePdfProcess(pdfId: string) {
-  await pdfQueue.add(
-    "process",
-    { pdfId },
-    { attempts: 3, backoff: { type: "exponential", delay: 2000 } },
-  );
+function getPdfQueue(): Queue | null {
+  const conn = getConnection();
+  if (!conn) return null;
+  if (!pdfQueue) pdfQueue = new Queue("pdf-process", { connection: conn });
+  return pdfQueue;
 }
 
-export async function enqueueVideoProcess(videoId: string) {
-  await videoQueue.add(
-    "process",
-    { videoId },
-    { attempts: 3, backoff: { type: "exponential", delay: 2000 } },
-  );
+function getVideoQueue(): Queue | null {
+  const conn = getConnection();
+  if (!conn) return null;
+  if (!videoQueue) videoQueue = new Queue("video-process", { connection: conn });
+  return videoQueue;
 }
 
-async function processPdf(job: Job<{ pdfId: string }>) {
-  const { pdfId } = job.data;
+export function getNotifyQueue(): Queue | null {
+  const conn = getConnection();
+  if (!conn) return null;
+  if (!notifyQueue) notifyQueue = new Queue("notifications", { connection: conn });
+  return notifyQueue;
+}
+
+/** Inline PDF processing when Redis/workers are unavailable (e.g. Vercel-only). */
+async function processPdfInline(pdfId: string) {
   await db
     .update(pdfDocuments)
     .set({ processingState: "scanning", updatedAt: new Date() })
@@ -59,7 +62,6 @@ async function processPdf(job: Job<{ pdfId: string }>) {
   });
   if (!doc) return;
 
-  // Local scan stub: verify magic bytes + checksum; do NOT send to public third parties
   const buf = await readLocalFile(doc.originalKey);
   if (buf.toString("ascii", 0, 5) !== "%PDF-") {
     await db
@@ -86,18 +88,15 @@ async function processPdf(job: Job<{ pdfId: string }>) {
     return;
   }
 
-  await db
-    .update(pdfDocuments)
-    .set({ processingState: "processing", updatedAt: new Date() })
-    .where(eq(pdfDocuments.id, pdfId));
-
-  // Produce a reading copy (identical bytes in local/dev; production may sanitize)
   const readingKey = `derivatives/${pdfId}/reading.pdf`;
   await putObject(readingKey, buf, "application/pdf");
-
-  // Naive page count / text extract markers
-  const pageApprox = Math.max(1, (buf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) || []).length);
-  const hasText = /\/Font|BT\s/.test(buf.toString("latin1", 0, Math.min(buf.length, 200_000)));
+  const pageApprox = Math.max(
+    1,
+    (buf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) || []).length,
+  );
+  const hasText = /\/Font|BT\s/.test(
+    buf.toString("latin1", 0, Math.min(buf.length, 200_000)),
+  );
 
   await db
     .update(pdfDocuments)
@@ -105,14 +104,73 @@ async function processPdf(job: Job<{ pdfId: string }>) {
       readingCopyKey: readingKey,
       pageCount: pageApprox,
       isScanned: !hasText,
-      extractableText: hasText
-        ? null
-        : null,
       processingState: "ready",
       processingError: null,
       updatedAt: new Date(),
     })
     .where(eq(pdfDocuments.id, pdfId));
+}
+
+export async function enqueuePdfProcess(pdfId: string) {
+  const q = getPdfQueue();
+  if (!q) {
+    await processPdfInline(pdfId);
+    return;
+  }
+  try {
+    await q.add(
+      "process",
+      { pdfId },
+      { attempts: 3, backoff: { type: "exponential", delay: 2000 } },
+    );
+  } catch {
+    await processPdfInline(pdfId);
+  }
+}
+
+export async function enqueueVideoProcess(videoId: string) {
+  const q = getVideoQueue();
+  if (!q) {
+    const v = await db.query.videos.findFirst({
+      where: eq(videos.id, videoId),
+    });
+    if (v?.originalKey) {
+      await markVideoReady(videoId, [
+        {
+          quality: "original",
+          url: `/api/media/${encodeURIComponent(v.originalKey)}`,
+          width: 1280,
+          height: 720,
+        },
+      ]);
+    }
+    return;
+  }
+  try {
+    await q.add(
+      "process",
+      { videoId },
+      { attempts: 3, backoff: { type: "exponential", delay: 2000 } },
+    );
+  } catch {
+    const v = await db.query.videos.findFirst({
+      where: eq(videos.id, videoId),
+    });
+    if (v?.originalKey) {
+      await markVideoReady(videoId, [
+        {
+          quality: "original",
+          url: `/api/media/${encodeURIComponent(v.originalKey)}`,
+          width: 1280,
+          height: 720,
+        },
+      ]);
+    }
+  }
+}
+
+async function processPdf(job: Job<{ pdfId: string }>) {
+  await processPdfInline(job.data.pdfId);
 }
 
 async function processVideo(job: Job<{ videoId: string }>) {
@@ -131,8 +189,6 @@ async function processVideo(job: Job<{ videoId: string }>) {
     return;
   }
 
-  // Dev worker: mark ready with a single "original" rendition.
-  // Production should run ffmpeg in an isolated worker for adaptive renditions.
   await markVideoReady(videoId, [
     {
       quality: "original",
@@ -144,13 +200,18 @@ async function processVideo(job: Job<{ videoId: string }>) {
 }
 
 export function startWorkers() {
+  const conn = getConnection();
+  if (!conn) {
+    console.log("[workers] Redis not configured — skipping BullMQ workers");
+    return { pdfWorker: null, videoWorker: null };
+  }
   const concurrency = Number(process.env.WORKER_CONCURRENCY ?? 2);
   const pdfWorker = new Worker("pdf-process", processPdf, {
-    connection: getConnection(),
+    connection: conn,
     concurrency,
   });
   const videoWorker = new Worker("video-process", processVideo, {
-    connection: getConnection(),
+    connection: conn,
     concurrency,
   });
 

@@ -4,6 +4,8 @@ import { AppShell } from "@/components/layout/app-shell";
 import { RightRail } from "@/components/layout/right-rail";
 import { cookies } from "next/headers";
 
+export const dynamic = "force-dynamic";
+
 export default async function MainLayout({
   children,
 }: {
