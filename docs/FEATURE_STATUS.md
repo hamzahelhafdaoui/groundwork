@@ -43,7 +43,7 @@ Legend: **Implemented** · **Tested** · **Partial** · **Unavailable** (needs e
 | Training rooms (schedule, roles, materials, notices) | Implemented | |
 | LiveKit token issuance + E2EE refuse-on-missing-keys | Implemented | Requires LIVEKIT_* env |
 | LiveKit media session UI | Partial | Token path works; full in-browser room UI thin |
-| Matrix E2EE DMs | Implemented · needs MATRIX_* env | Client DM UI + session provision; ciphertext never copied to app DB |
+| Matrix E2EE DMs | Implemented | Synapse on Fly (`groundwork-matrix.fly.dev`); client DM UI + provision |
 | Device verification / key backup UX | Partial | Secret-storage bootstrap on session start; fuller UX still TBD |
 
 ## Privacy, moderation, ops

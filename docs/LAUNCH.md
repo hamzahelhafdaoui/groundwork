@@ -29,12 +29,12 @@ Team: `hamzahhafdaoui-7489s-projects` · Project: `groundwork`
 - [x] Moderator queue actions (dismiss / hold / remove)
 - [x] Authenticated JSON data export (`/api/export`)
 - [x] Matrix E2EE DM client in Groundwork (`/messages/client`)
+- [x] Production Matrix homeserver (`https://groundwork-matrix.fly.dev`) + `MATRIX_*` env
 
 ## Optional / later
 
 - [ ] Own `groundwork.vercel.app` (unavailable — owned elsewhere)
 - [ ] Purchased custom domain (e.g. use-groundwork.com — needs billing approval)
-- [ ] Production Matrix homeserver URL + admin token (`MATRIX_*`)
 - [ ] LiveKit for training rooms
 - [ ] Dedicated worker process for heavy PDF/video pipelines
 - [ ] Independent security review before high-risk use
