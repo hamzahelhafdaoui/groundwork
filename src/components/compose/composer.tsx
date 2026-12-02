@@ -75,6 +75,10 @@ export function Composer({
     if (media.length >= 4) return;
     const fd = new FormData();
     fd.append("file", file);
+    // Protected / followers-only posts must not land as public Blob URLs
+    if (audience === "protected" || audience === "followers") {
+      fd.append("access", "private");
+    }
     const res = await fetch("/api/media/upload", { method: "POST", body: fd });
     if (!res.ok) {
       setError("Image upload failed");

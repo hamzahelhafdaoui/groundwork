@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSession } from "@/lib/auth/session";
 import { createPost, createThread, getPostById } from "@/lib/modules/posts";
+import { assertRateLimit } from "@/lib/rate-limit";
 
 const createSchema = z.object({
   text: z.string().default(""),
@@ -40,6 +41,7 @@ export async function POST(req: Request) {
   const body = createSchema.parse(await req.json());
 
   try {
+    await assertRateLimit(`post:${session.user.id}`, 30, 60_000);
     if (body.thread && body.thread.length > 1) {
       const posts = await createThread(
         session.user.id,
@@ -65,6 +67,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ post }, { status: 201 });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "error";
+    if (msg === "RATE_LIMITED") {
+      return NextResponse.json(
+        { error: "rate_limited", message: "Too many posts. Try again shortly." },
+        { status: 429 },
+      );
+    }
     return NextResponse.json({ error: msg }, { status: 400 });
   }
 }

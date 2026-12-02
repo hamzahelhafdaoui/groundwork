@@ -3,13 +3,24 @@
 ## Requirements
 
 - Node.js 22+
-- PostgreSQL 16+
-- Redis 7+
-- S3-compatible storage (optional locally; required at scale)
+- PostgreSQL 16+ (Neon on Vercel is fine)
+- Redis 7+ or Upstash Redis (optional — Postgres rate-limit fallback ships)
+- Vercel Blob (`BLOB_READ_WRITE_TOKEN`) for durable uploads on Vercel; local `./storage` in development
 - Optional: Matrix Synapse/Dendrite, LiveKit server
 - Optional: ffmpeg worker image for video renditions
 
-## Steps
+## Vercel launch path
+
+1. Link project: `vercel link`
+2. Blob: `vercel blob create-store groundwork-media --access public --region iad1 --yes`
+3. Redis: `vercel install upstash` (or dashboard → Storage)
+4. Set `NEXT_PUBLIC_LAUNCH_MODE=true`, `NEXT_PUBLIC_APP_URL`, `BETTER_AUTH_URL` to the production URL
+5. `npm run db:migrate` against Neon (`DATABASE_URL`)
+6. `vercel --prod`
+
+See [LAUNCH.md](./LAUNCH.md) for the live checklist.
+
+## Steps (self-hosted)
 
 1. Copy `.env.example` → production secrets manager; set strong `BETTER_AUTH_SECRET`.
 2. `npm ci && npm run db:migrate`

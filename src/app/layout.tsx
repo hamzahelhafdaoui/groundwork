@@ -17,6 +17,20 @@ export const metadata: Metadata = {
   description: tagline,
   applicationName: appName,
   manifest: "/manifest.webmanifest",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_APP_URL ?? "https://groundwork-two-lake.vercel.app",
+  ),
+  openGraph: {
+    title: appName,
+    description: tagline,
+    type: "website",
+    siteName: appName,
+  },
+  twitter: {
+    card: "summary",
+    title: appName,
+    description: tagline,
+  },
   appleWebApp: {
     capable: true,
     title: appName,

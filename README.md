@@ -4,11 +4,17 @@ Mobile-first, Twitter-style social platform for organizers, journalists, educato
 
 **Working name is configurable** via `NEXT_PUBLIC_APP_NAME` (default: Groundwork). Familiar interaction patterns — not Twitter trademarks or assets.
 
+## Live
+
+Production deploy: https://groundwork-two-lake.vercel.app  
+Launch notes: [docs/LAUNCH.md](docs/LAUNCH.md)
+
 ## Stack
 
-- Next.js 16.4.3 (App Router, patched for Oct 2026 advisories) + TypeScript
-- PostgreSQL + Drizzle ORM
-- Redis + BullMQ workers
+- Next.js 16.4.x (App Router) + TypeScript + Tailwind
+- PostgreSQL (Neon on Vercel) + Drizzle ORM
+- Redis / Upstash + BullMQ workers (Postgres rate-limit fallback)
+- Vercel Blob for durable media (local disk in development)
 - Better Auth (Argon2id passwords, passkeys, HttpOnly cookies)
 - TipTap articles, LiveKit training rooms, Matrix E2EE DMs (when configured)
 
@@ -46,6 +52,7 @@ Mobile bottom nav: Home, Explore, Compose, Notifications, Messages. Other destin
 - [DATA_FLOWS.md](docs/DATA_FLOWS.md)
 - [DELETION.md](docs/DELETION.md)
 - [DEPLOYMENT.md](docs/DEPLOYMENT.md)
+- [LAUNCH.md](docs/LAUNCH.md)
 - [CHARACTER_COUNTING.md](docs/CHARACTER_COUNTING.md)
 - [RANKING](/legal/ranking) in-app policy page
 

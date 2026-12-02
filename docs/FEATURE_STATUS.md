@@ -54,8 +54,12 @@ Legend: **Implemented** · **Tested** · **Partial** · **Unavailable** (needs e
 | Data export / deletion docs | Partial | Pages + DELETION.md; full automated export job TBD |
 | Moderator queues UI | Partial | Reports API + schema; queue UI minimal |
 | PWA manifest | Implemented | Capability detection; offline article/PDF save TBD |
-| Workers (PDF, video) | Implemented | BullMQ + Redis |
+| Workers (PDF, video) | Implemented | BullMQ + Redis; inline fallback when Redis absent |
 | i18n EN/AR + RTL | Implemented | Additional locales straightforward |
+| Durable media (Vercel Blob) | Implemented | Uses `BLOB_READ_WRITE_TOKEN`; local disk fallback in dev |
+| Distributed rate limits (Upstash) | Implemented | Falls back to Postgres buckets |
+| Welcome / launch onboarding | Implemented | Signed-out `/` → `/welcome` |
+| Launch health probes | Implemented | `/api/health` reports storage + rate-limit backends |
 
 ## Explicitly not claimed
 

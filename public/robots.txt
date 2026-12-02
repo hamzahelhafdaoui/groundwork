@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Allow: /explore
+Allow: /welcome
+Allow: /articles
+Allow: /mutual-aid
+Allow: /library
+Allow: /legal/
+Disallow: /api/
+Disallow: /settings
+Disallow: /messages
+Disallow: /moderation
+Disallow: /compose

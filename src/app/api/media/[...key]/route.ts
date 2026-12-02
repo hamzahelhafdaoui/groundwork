@@ -4,7 +4,7 @@ import { getSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import { postMedia, posts, user } from "@/lib/db/schema";
 import { canViewAuthorContent } from "@/lib/auth/permissions";
-import { readLocalFile } from "@/lib/media/storage";
+import { getPublicMediaUrl, readLocalFile } from "@/lib/media/storage";
 
 /**
  * Media access is authorization-checked — protected posts' attachments
@@ -18,10 +18,11 @@ export async function GET(
   const { key: parts } = await ctx.params;
   const key = parts.map(decodeURIComponent).join("/");
 
-  // Find post media referencing this key
   const media = await db.query.postMedia.findFirst({
     where: eq(postMedia.storageKey, key),
   });
+
+  let requiresAuth = false;
 
   if (media) {
     const post = await db.query.posts.findFirst({
@@ -42,12 +43,22 @@ export async function GET(
     if (!allowed) {
       return NextResponse.json({ error: "forbidden" }, { status: 403 });
     }
+    requiresAuth =
+      post.audience === "protected" ||
+      post.audience === "followers" ||
+      author?.visibility === "protected";
   }
 
-  // PDF / video keys under derivatives/uploads/videos — public ready assets
-  // Campaign review docs are NOT served here
   if (key.startsWith("campaign_review/")) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+
+  // Fast path: public durable blobs can redirect
+  if (!requiresAuth) {
+    const publicUrl = await getPublicMediaUrl(key);
+    if (publicUrl) {
+      return NextResponse.redirect(publicUrl, 302);
+    }
   }
 
   try {
@@ -62,12 +73,14 @@ export async function GET(
             ? "application/pdf"
             : key.endsWith(".mp4")
               ? "video/mp4"
-              : "application/octet-stream";
+              : key.endsWith(".jpg") || key.endsWith(".jpeg")
+                ? "image/jpeg"
+                : "application/octet-stream";
 
     return new NextResponse(new Uint8Array(buf), {
       headers: {
         "Content-Type": mime,
-        "Cache-Control": media
+        "Cache-Control": requiresAuth
           ? "private, max-age=60"
           : "public, max-age=300",
         "X-Content-Type-Options": "nosniff",

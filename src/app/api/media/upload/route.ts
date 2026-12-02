@@ -5,11 +5,18 @@ import {
   assertAllowedImage,
   putObject,
 } from "@/lib/media/storage";
+import { assertRateLimit } from "@/lib/rate-limit";
 
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session?.user) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  try {
+    await assertRateLimit(`upload:${session.user.id}`, 40, 60_000);
+  } catch {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
   }
 
   const form = await req.formData();
@@ -24,12 +31,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "too_large" }, { status: 413 });
   }
 
+  const access =
+    String(form.get("access") ?? "public") === "private" ? "private" : "public";
+
   try {
     const mime = assertAllowedImage(buf, file.type || "application/octet-stream");
     const id = newId("img");
     const ext = mime.split("/")[1] ?? "bin";
     const key = `uploads/${session.user.id}/${id}.${ext}`;
-    await putObject(key, buf, mime);
+    await putObject(key, buf, mime, { access });
     return NextResponse.json({
       storageKey: key,
       mimeType: mime,
