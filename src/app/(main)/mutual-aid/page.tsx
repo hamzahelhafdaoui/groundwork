@@ -56,9 +56,28 @@ export default async function MutualAidPage() {
         )}
       </div>
       {items.length === 0 && (
-        <p className="px-4 py-10 text-center text-fg-muted">
-          No active campaigns yet.
-        </p>
+        <div className="px-4 py-12 text-center">
+          <p className="text-[15px] font-medium">No active campaigns yet</p>
+          <p className="mt-1 text-[14px] text-fg-muted max-w-sm mx-auto leading-relaxed">
+            Start a mutual-aid campaign with an honest total source — clicks are
+            never counted as donations.
+          </p>
+          {session?.user ? (
+            <Link
+              href="/mutual-aid/new"
+              className="mt-5 inline-flex h-10 items-center rounded-full bg-accent px-5 text-[14px] font-semibold text-white"
+            >
+              Create a campaign
+            </Link>
+          ) : (
+            <Link
+              href="/register"
+              className="mt-5 inline-flex h-10 items-center rounded-full border border-separator px-5 text-[14px] font-semibold hover:bg-bg-hover"
+            >
+              Create an account to host
+            </Link>
+          )}
+        </div>
       )}
       <ul>
         {items.map((c) => (
