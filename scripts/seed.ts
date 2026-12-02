@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { eq } from "drizzle-orm";
 import { hashPassword } from "../src/lib/auth/password";
 import { db } from "../src/lib/db/client";
 import { newId } from "../src/lib/db/ids";
@@ -56,8 +57,17 @@ async function main() {
         emailVerified: true,
         bio: u.bio,
         visibility: "public",
+        isModerator: u.id === "user_demo_organizer",
+        isAdmin: u.id === "user_demo_organizer",
       })
       .onConflictDoNothing();
+
+    if (u.id === "user_demo_organizer") {
+      await db
+        .update(user)
+        .set({ isModerator: true, isAdmin: true })
+        .where(eq(user.id, u.id));
+    }
 
     await db
       .insert(account)

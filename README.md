@@ -6,7 +6,8 @@ Mobile-first, Twitter-style social platform for organizers, journalists, educato
 
 ## Live
 
-Production deploy: https://groundwork-two-lake.vercel.app  
+Production: https://use-groundwork.vercel.app  
+Also: https://join-groundwork.vercel.app  
 Launch notes: [docs/LAUNCH.md](docs/LAUNCH.md)
 
 ## Stack

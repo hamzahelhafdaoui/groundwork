@@ -15,9 +15,9 @@ Legend: **Implemented** · **Tested** · **Partial** · **Unavailable** (needs e
 | Replies, threads, reposts, quote posts | Implemented | Thread draft publish states |
 | Likes, bookmarks | Implemented | |
 | Follows + protected follow requests | Implemented | |
-| Blocks / mutes schema | Partial | Blocks enforced; keyword mutes stored, feed filter partial |
+| Blocks / mutes schema | Implemented | Blocks enforced; keyword mutes filter Following feed |
 | Mentions / hashtags | Implemented | |
-| Link previews | Partial | SSRF-safe fetcher present; not auto-attached in composer UI yet |
+| Link previews | Implemented | SSRF-safe fetcher auto-attaches on public posts |
 | Following feed (chronological) | Implemented · Tested | No injected recommendations |
 | Discover (deterministic policy) | Implemented · Unit tested | Mutual-aid share configurable |
 | Mutual Aid feed | Implemented | Dedicated mode preserved |
@@ -51,8 +51,8 @@ Legend: **Implemented** · **Tested** · **Partial** · **Unavailable** (needs e
 | Capability | Status | Notes |
 |---|---|---|
 | Privacy settings overview | Implemented | |
-| Data export / deletion docs | Partial | Pages + DELETION.md; full automated export job TBD |
-| Moderator queues UI | Partial | Reports API + schema; queue UI minimal |
+| Data export / deletion docs | Implemented | `/api/export` JSON download; deletion docs remain |
+| Moderator queues UI | Implemented | Queue + dismiss/hold/remove with action log |
 | PWA manifest | Implemented | Capability detection; offline article/PDF save TBD |
 | Workers (PDF, video) | Implemented | BullMQ + Redis; inline fallback when Redis absent |
 | i18n EN/AR + RTL | Implemented | Additional locales straightforward |

@@ -39,6 +39,13 @@ export type PostView = {
   videoId?: string | null;
   campaignId?: string | null;
   pdfId?: string | null;
+  linkPreview?: {
+    url: string;
+    title?: string;
+    description?: string;
+    imageUrl?: string;
+    domain?: string;
+  } | null;
 };
 
 export function PostCard({
@@ -195,6 +202,38 @@ export function PostCard({
                     />
                   ))}
                 </div>
+              )}
+              {post.linkPreview?.url && (
+                <a
+                  href={post.linkPreview.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-2 block rounded-2xl border border-separator overflow-hidden hover:bg-bg-hover"
+                >
+                  {post.linkPreview.imageUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={post.linkPreview.imageUrl}
+                      alt=""
+                      className="w-full max-h-44 object-cover"
+                    />
+                  )}
+                  <div className="px-3 py-2">
+                    <p className="text-[12px] text-fg-muted">
+                      {post.linkPreview.domain}
+                    </p>
+                    {post.linkPreview.title && (
+                      <p className="text-[14px] font-medium mt-0.5 line-clamp-2">
+                        {post.linkPreview.title}
+                      </p>
+                    )}
+                    {post.linkPreview.description && (
+                      <p className="text-[13px] text-fg-secondary mt-0.5 line-clamp-2">
+                        {post.linkPreview.description}
+                      </p>
+                    )}
+                  </div>
+                </a>
               )}
               {post.articleId && (
                 <Link

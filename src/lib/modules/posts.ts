@@ -5,6 +5,7 @@ import {
   drafts,
   hashtags,
   likes,
+  mutes,
   notifications,
   postHashtags,
   postMedia,
@@ -19,9 +20,11 @@ import {
 } from "@/lib/auth/permissions";
 import {
   countPostCharacters,
+  extractFirstUrl,
   extractHashtags,
   extractMentions,
 } from "@/lib/utils/text";
+import { fetchLinkPreview } from "@/lib/media/link-preview";
 
 const CHAR_LIMIT = Number(process.env.POST_CHAR_LIMIT ?? 280);
 
@@ -82,6 +85,17 @@ export async function createPost(input: CreatePostInput) {
     rootId = parent.rootId ?? parent.id;
   }
 
+  // Auto-attach link preview for the first public URL (never for private DMs)
+  let linkPreview: Awaited<ReturnType<typeof fetchLinkPreview>> = null;
+  const firstUrl = extractFirstUrl(text);
+  if (firstUrl && (input.audience ?? "public") === "public") {
+    try {
+      linkPreview = await fetchLinkPreview(firstUrl);
+    } catch {
+      linkPreview = null;
+    }
+  }
+
   const id = newId("post");
   await db.insert(posts).values({
     id,
@@ -102,6 +116,7 @@ export async function createPost(input: CreatePostInput) {
     campaignId: input.campaignId ?? null,
     pdfId: input.pdfId ?? null,
     trainingRoomId: input.trainingRoomId ?? null,
+    linkPreview: linkPreview ?? undefined,
   });
 
   if (input.media?.length) {
@@ -313,11 +328,26 @@ export async function getFollowingFeed(
     .orderBy(desc(posts.createdAt))
     .limit(limit + 1);
 
+  const keywordMutes = await db
+    .select({ keyword: mutes.keyword })
+    .from(mutes)
+    .where(eq(mutes.muterId, viewerId));
+  const keywords = keywordMutes
+    .map((k) => k.keyword?.trim().toLowerCase())
+    .filter((k): k is string => Boolean(k));
+
   const page = rows.slice(0, limit);
   const items = [];
   for (const row of page) {
     const full = await getPostById(row.id, viewerId);
-    if (full) items.push(full);
+    if (!full) continue;
+    if (
+      keywords.length &&
+      keywords.some((k) => full.text.toLowerCase().includes(k))
+    ) {
+      continue;
+    }
+    items.push(full);
   }
 
   const nextCursor =

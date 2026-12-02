@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 
 SCOPE="${VERCEL_SCOPE:-hamzahhafdaoui-7489s-projects}"
 PROJECT="${VERCEL_PROJECT:-groundwork}"
-APP_URL="${APP_URL:-https://groundwork-two-lake.vercel.app}"
+APP_URL="${APP_URL:-https://use-groundwork.vercel.app}"
 
 echo "== whoami =="
 npx vercel whoami

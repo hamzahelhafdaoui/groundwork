@@ -2,10 +2,14 @@
 
 ## Live URL
 
-Production: https://groundwork-two-lake.vercel.app  
+**Primary:** https://use-groundwork.vercel.app  
+Also: https://join-groundwork.vercel.app · https://groundwork-two-lake.vercel.app  
+
+> `groundwork.vercel.app` is already taken on Vercel’s global namespace and cannot be assigned to this project.
+
 Team: `hamzahhafdaoui-7489s-projects` · Project: `groundwork`
 
-## Required for launch (done or provisioned at deploy)
+## Required for launch
 
 - [x] Next.js production deploy on Vercel
 - [x] Neon Postgres + migrations + seed (fictional demo accounts)
@@ -15,14 +19,21 @@ Team: `hamzahhafdaoui-7489s-projects` · Project: `groundwork`
 - [x] Welcome / onboarding entry for signed-out users
 - [x] Rate limits on posts & uploads
 - [x] Vercel Blob (`BLOB_READ_WRITE_TOKEN`) — store `groundwork-media`
-- [x] Upstash Redis (marketplace `KV_REST_API_*` / `REDIS_URL`) for distributed rate limits
+- [x] Upstash Redis (marketplace `KV_REST_API_*`) for distributed rate limits
 - [x] `media_objects` migration applied on Neon
 - [x] `NEXT_PUBLIC_LAUNCH_MODE=true` on production
+- [x] Web Analytics enabled
+- [x] Stable project domains: `use-groundwork.vercel.app`, `join-groundwork.vercel.app`
+- [x] Link previews on public posts
+- [x] Keyword mutes in Following feed
+- [x] Moderator queue actions (dismiss / hold / remove)
+- [x] Authenticated JSON data export (`/api/export`)
+- [x] Matrix E2EE DM client in Groundwork (`/messages/client`)
 
 ## Optional / later
 
-- [ ] Custom domain
-- [x] Matrix E2EE DM client in Groundwork (`/messages/client`)
+- [ ] Own `groundwork.vercel.app` (unavailable — owned elsewhere)
+- [ ] Purchased custom domain (e.g. use-groundwork.com — needs billing approval)
 - [ ] Production Matrix homeserver URL + admin token (`MATRIX_*`)
 - [ ] LiveKit for training rooms
 - [ ] Dedicated worker process for heavy PDF/video pipelines
@@ -33,7 +44,7 @@ Team: `hamzahhafdaoui-7489s-projects` · Project: `groundwork`
 
 Password: `groundwork-demo-pass`
 
-- organizer@example.test (@river_coop)
+- organizer@example.test (@river_coop) — moderator/admin for queue demos
 - journalist@example.test (@notes_from_field)
 - newcomer@example.test (@new_sprout)
 

@@ -59,3 +59,9 @@ export function extractMentions(text: string): string[] {
   }
   return [...handles];
 }
+
+/** First http(s) URL in text, if any — used for optional link previews. */
+export function extractFirstUrl(text: string): string | null {
+  const m = text.match(URL_RE);
+  return m?.[0] ?? null;
+}

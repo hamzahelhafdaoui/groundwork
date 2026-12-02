@@ -12,10 +12,20 @@ export default function SettingsPage() {
   const [mutualAidShare, setMutualAidShare] = useState(20);
   const [locale, setLocale] = useState("en");
   const [saved, setSaved] = useState(false);
+  const [keywords, setKeywords] = useState<Array<{ id: string; keyword: string }>>(
+    [],
+  );
+  const [newKeyword, setNewKeyword] = useState("");
 
   useEffect(() => {
     const m = document.cookie.match(/(?:^|; )gw_locale=([^;]+)/);
     if (m) setLocale(decodeURIComponent(m[1]!));
+    fetch("/api/mutes")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.keywords) setKeywords(d.keywords);
+      })
+      .catch(() => {});
   }, []);
 
   async function saveDiscover() {
@@ -120,6 +130,65 @@ export default function SettingsPage() {
         {saved && (
           <p className="text-[13px] text-success mt-2">Preferences saved.</p>
         )}
+      </section>
+
+      <section id="mutes">
+        <h2 className="text-[16px] font-semibold">Keyword mutes</h2>
+        <p className="text-[13px] text-fg-muted mt-1">
+          Hide posts containing these words from your Following feed. Matching
+          is case-insensitive substring.
+        </p>
+        <div className="mt-3 flex gap-2">
+          <Input
+            value={newKeyword}
+            onChange={(e) => setNewKeyword(e.target.value)}
+            placeholder="Add keyword"
+            className="max-w-xs"
+          />
+          <Button
+            size="sm"
+            onClick={async () => {
+              const res = await fetch("/api/mutes", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ keyword: newKeyword }),
+              });
+              if (!res.ok) return;
+              const data = await res.json();
+              setKeywords((k) => [...k, { id: data.id, keyword: data.keyword }]);
+              setNewKeyword("");
+            }}
+          >
+            Add
+          </Button>
+        </div>
+        <ul className="mt-3 space-y-2">
+          {keywords.length === 0 && (
+            <li className="text-[13px] text-fg-muted">No keyword mutes yet.</li>
+          )}
+          {keywords.map((k) => (
+            <li
+              key={k.id}
+              className="flex items-center justify-between text-[14px] border-b border-separator py-2"
+            >
+              <span>{k.keyword}</span>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={async () => {
+                  await fetch("/api/mutes", {
+                    method: "DELETE",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id: k.id }),
+                  });
+                  setKeywords((list) => list.filter((x) => x.id !== k.id));
+                }}
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section>

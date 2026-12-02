@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { getSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import { reports, user } from "@/lib/db/schema";
+import { ModerationActions } from "@/components/moderation/actions";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = { title: "Moderation" };
@@ -50,8 +51,10 @@ export default async function ModerationPage() {
               {r.details || "No details"}
             </p>
             <p className="text-[12px] text-fg-muted mt-1">
-              {new Date(r.createdAt).toLocaleString()} · status {r.status}
+              target {r.targetId} · {new Date(r.createdAt).toLocaleString()} ·
+              status {r.status}
             </p>
+            <ModerationActions reportId={r.id} />
           </li>
         ))}
       </ul>

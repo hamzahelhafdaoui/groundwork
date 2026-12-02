@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   applicationName: appName,
   manifest: "/manifest.webmanifest",
   metadataBase: new URL(
-    process.env.NEXT_PUBLIC_APP_URL ?? "https://groundwork-two-lake.vercel.app",
+    process.env.NEXT_PUBLIC_APP_URL ?? "https://use-groundwork.vercel.app",
   ),
   openGraph: {
     title: appName,
