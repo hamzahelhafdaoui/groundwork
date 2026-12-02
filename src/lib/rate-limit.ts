@@ -20,8 +20,11 @@ export async function rateLimit(
 ): Promise<RateLimitResult> {
   const resetAt = new Date(Date.now() + windowMs);
 
-  const upstashUrl = process.env.UPSTASH_REDIS_REST_URL;
-  const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  // Vercel Upstash marketplace injects KV_REST_API_*; accept those too
+  const upstashUrl =
+    process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
+  const upstashToken =
+    process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
   if (upstashUrl && upstashToken) {
     try {
       const { Redis } = await import("@upstash/redis");

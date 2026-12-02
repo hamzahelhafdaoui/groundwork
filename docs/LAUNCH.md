@@ -14,8 +14,10 @@ Team: `hamzahhafdaoui-7489s-projects` · Project: `groundwork`
 - [x] Deterministic Discover policy + Mutual Aid feed
 - [x] Welcome / onboarding entry for signed-out users
 - [x] Rate limits on posts & uploads
-- [ ] Vercel Blob (`BLOB_READ_WRITE_TOKEN`) for durable media
-- [ ] Upstash Redis (`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`) for distributed rate limits / queues
+- [x] Vercel Blob (`BLOB_READ_WRITE_TOKEN`) — store `groundwork-media`
+- [x] Upstash Redis (marketplace `KV_REST_API_*` / `REDIS_URL`) for distributed rate limits
+- [x] `media_objects` migration applied on Neon
+- [x] `NEXT_PUBLIC_LAUNCH_MODE=true` on production
 
 ## Optional / later
 
