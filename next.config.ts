@@ -8,6 +8,8 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(), geolocation=(), interest-cohort=()",
   },
+  // Set on Vercel / HTTPS only; browsers ignore HSTS over plain HTTP
+  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
   {
     key: "Content-Security-Policy",
     value: [
