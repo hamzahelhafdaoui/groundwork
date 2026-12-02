@@ -18,13 +18,19 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https://*.public.blob.vercel-storage.com https://*.blob.vercel-storage.com https:",
       "media-src 'self' blob: https://*.public.blob.vercel-storage.com https://*.blob.vercel-storage.com",
-      "connect-src 'self' https: wss:",
+      "connect-src 'self' http://127.0.0.1:* http://localhost:* https: wss: ws:",
       "frame-src 'self' blob:",
       "font-src 'self' data:",
+      "worker-src 'self' blob:",
       "base-uri 'self'",
       "form-action 'self'",
     ].join("; "),
   },
+];
+
+const matrixCryptoHeaders = [
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
 ];
 
 const nextConfig: NextConfig = {
@@ -44,6 +50,11 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: securityHeaders,
+      },
+      // Required for matrix-sdk-crypto-wasm SharedArrayBuffer on the DM client.
+      {
+        source: "/messages/client",
+        headers: matrixCryptoHeaders,
       },
     ];
   },

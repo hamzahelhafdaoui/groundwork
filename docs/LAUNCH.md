@@ -22,7 +22,8 @@ Team: `hamzahhafdaoui-7489s-projects` · Project: `groundwork`
 ## Optional / later
 
 - [ ] Custom domain
-- [ ] Matrix homeserver for E2EE DMs
+- [x] Matrix E2EE DM client in Groundwork (`/messages/client`)
+- [ ] Production Matrix homeserver URL + admin token (`MATRIX_*`)
 - [ ] LiveKit for training rooms
 - [ ] Dedicated worker process for heavy PDF/video pipelines
 - [ ] Independent security review before high-risk use

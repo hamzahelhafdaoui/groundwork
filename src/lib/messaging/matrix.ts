@@ -2,6 +2,7 @@ import { isMatrixConfigured, getEnv } from "@/lib/config/env";
 import { db } from "@/lib/db/client";
 import { messagingProfiles } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import { intendedMatrixUserId } from "@/lib/messaging/provision";
 
 /**
  * Encrypted DMs via Matrix (matrix-js-sdk + Rust crypto on the client).
@@ -57,9 +58,7 @@ export async function getOrCreateMessagingProfile(userId: string) {
   });
 
   if (!profile) {
-    // Provisioning against a real homeserver requires MATRIX_ADMIN_TOKEN.
-    // Without it we still record the intended matrix user id for client login UX.
-    const matrixUserId = `@gw_${userId}:${status.serverName}`;
+    const matrixUserId = intendedMatrixUserId(userId, status.serverName);
     await db.insert(messagingProfiles).values({
       userId,
       matrixUserId,
@@ -72,6 +71,53 @@ export async function getOrCreateMessagingProfile(userId: string) {
   }
 
   return { status, profile };
+}
+
+export async function markMessagingDeviceProvisioned(
+  userId: string,
+  opts?: { keyBackupEnabled?: boolean },
+) {
+  await db
+    .update(messagingProfiles)
+    .set({
+      deviceProvisioned: true,
+      keyBackupEnabled: opts?.keyBackupEnabled ?? false,
+      updatedAt: new Date(),
+    })
+    .where(eq(messagingProfiles.userId, userId));
+}
+
+export async function lookupMatrixUserByHandle(handle: string) {
+  const cleaned = handle.trim().replace(/^@/, "").toLowerCase();
+  if (!cleaned) return null;
+
+  const { user } = await import("@/lib/db/schema");
+  const found = await db
+    .select({
+      userId: user.id,
+      handle: user.handle,
+      name: user.name,
+      matrixUserId: messagingProfiles.matrixUserId,
+    })
+    .from(user)
+    .leftJoin(messagingProfiles, eq(messagingProfiles.userId, user.id))
+    .where(eq(user.handle, cleaned))
+    .limit(1);
+
+  const hit = found[0];
+  if (!hit) return null;
+
+  const status = getMessagingStatus();
+  const matrixUserId =
+    hit.matrixUserId ||
+    (status.available ? intendedMatrixUserId(hit.userId, status.serverName) : null);
+
+  return {
+    userId: hit.userId,
+    handle: hit.handle,
+    name: hit.name,
+    matrixUserId,
+  };
 }
 
 export const MESSAGING_SECURITY_NOTICES = {
