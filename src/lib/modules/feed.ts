@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql, count } from "drizzle-orm";
+import { and, desc, eq, isNull, count } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { newId } from "@/lib/db/ids";
 import {
@@ -22,7 +22,7 @@ import { getPostById, getFollowingFeed } from "./posts";
 
 export async function getFeed(
   viewerId: string | null,
-  mode: "following" | "discover" | "mutual_aid",
+  mode: "following" | "discover" | "mutual_aid" | "tags",
   cursor?: string | null,
 ) {
   if (mode === "following") {
@@ -32,6 +32,12 @@ export async function getFeed(
 
   if (mode === "mutual_aid") {
     return getMutualAidFeed(viewerId, cursor);
+  }
+
+  if (mode === "tags") {
+    if (!viewerId) return { items: [], nextCursor: null, mode };
+    const { getFollowedTagFeed } = await import("@/lib/modules/tag-followings");
+    return getFollowedTagFeed(viewerId, { cursor });
   }
 
   return getDiscoverFeed(viewerId, cursor);

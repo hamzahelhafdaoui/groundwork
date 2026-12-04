@@ -32,6 +32,10 @@ export type CreatePostInput = {
   authorId: string;
   text: string;
   audience?: string;
+  /** Diaspora-style aspect (circle) IDs when audience === "aspects" */
+  aspectIds?: string[];
+  /** Optional poll attached at publish time */
+  poll?: { question: string; answers: string[] } | null;
   contentWarning?: string | null;
   replyToId?: string | null;
   quoteOfId?: string | null;
@@ -68,9 +72,15 @@ export async function createPost(input: CreatePostInput) {
     !input.videoId &&
     !input.campaignId &&
     !input.pdfId &&
-    !input.quoteOfId
+    !input.quoteOfId &&
+    !input.poll
   ) {
     throw new Error("EMPTY_POST");
+  }
+
+  const audience = input.audience ?? "public";
+  if (audience === "aspects") {
+    if (!input.aspectIds?.length) throw new Error("ASPECTS_REQUIRED");
   }
   if (input.media && input.media.length > Number(process.env.POST_MAX_IMAGES ?? 4)) {
     throw new Error("TOO_MANY_IMAGES");
@@ -88,7 +98,7 @@ export async function createPost(input: CreatePostInput) {
   // Auto-attach link preview for the first public URL (never for private DMs)
   let linkPreview: Awaited<ReturnType<typeof fetchLinkPreview>> = null;
   const firstUrl = extractFirstUrl(text);
-  if (firstUrl && (input.audience ?? "public") === "public") {
+  if (firstUrl && audience === "public") {
     try {
       linkPreview = await fetchLinkPreview(firstUrl);
     } catch {
@@ -102,7 +112,7 @@ export async function createPost(input: CreatePostInput) {
     authorId: input.authorId,
     text,
     characterCount,
-    audience: input.audience ?? "public",
+    audience,
     contentWarning: input.contentWarning ?? null,
     replyToId: input.replyToId ?? null,
     rootId,
@@ -195,6 +205,16 @@ export async function createPost(input: CreatePostInput) {
       .where(eq(posts.id, input.repostOfId));
   }
 
+  if (audience === "aspects" && input.aspectIds?.length) {
+    const { attachPostAspects } = await import("@/lib/modules/aspects");
+    await attachPostAspects(input.authorId, id, input.aspectIds);
+  }
+
+  if (input.poll) {
+    const { createPollForPost } = await import("@/lib/modules/polls");
+    await createPollForPost(id, input.poll);
+  }
+
   return getPostById(id, input.authorId);
 }
 
@@ -260,13 +280,23 @@ export async function getPostById(id: string, viewerId: string | null) {
   });
   if (!author || author.deletedAt) return null;
 
-  const allowed = await canViewAuthorContent({
-    viewerId,
-    authorId: post.authorId,
-    audience: post.audience,
-    authorVisibility: author.visibility,
-  });
-  if (!allowed) return null;
+  if (post.audience === "aspects") {
+    const { canViewAspectPost } = await import("@/lib/auth/permissions");
+    const ok = await canViewAspectPost({
+      viewerId,
+      authorId: post.authorId,
+      postId: post.id,
+    });
+    if (!ok) return null;
+  } else {
+    const allowed = await canViewAuthorContent({
+      viewerId,
+      authorId: post.authorId,
+      audience: post.audience,
+      authorVisibility: author.visibility,
+    });
+    if (!allowed) return null;
+  }
 
   const media = await db
     .select()
@@ -281,6 +311,9 @@ export async function getPostById(id: string, viewerId: string | null) {
     likedByViewer = Boolean(like);
   }
 
+  const { getPollByPostId } = await import("@/lib/modules/polls");
+  const poll = await getPollByPostId(post.id, viewerId);
+
   return {
     ...post,
     author: {
@@ -292,6 +325,7 @@ export async function getPostById(id: string, viewerId: string | null) {
     },
     media,
     likedByViewer,
+    poll,
   };
 }
 
@@ -328,17 +362,22 @@ export async function getFollowingFeed(
     .orderBy(desc(posts.createdAt))
     .limit(limit + 1);
 
-  const keywordMutes = await db
-    .select({ keyword: mutes.keyword })
+  const muteRows = await db
+    .select({ keyword: mutes.keyword, mutedId: mutes.mutedId })
     .from(mutes)
     .where(eq(mutes.muterId, viewerId));
-  const keywords = keywordMutes
+  const keywords = muteRows
     .map((k) => k.keyword?.trim().toLowerCase())
     .filter((k): k is string => Boolean(k));
+  // Diaspora-style person ignore: mute by user id
+  const mutedPeople = new Set(
+    muteRows.map((m) => m.mutedId).filter((id): id is string => Boolean(id)),
+  );
 
   const page = rows.slice(0, limit);
   const items = [];
   for (const row of page) {
+    if (mutedPeople.has(row.authorId)) continue;
     const full = await getPostById(row.id, viewerId);
     if (!full) continue;
     if (

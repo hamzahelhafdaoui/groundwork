@@ -6,7 +6,7 @@ import { PostCard, type PostView } from "@/components/posts/post-card";
 import { cn } from "@/lib/utils/cn";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 
-type Mode = "following" | "discover" | "mutual_aid";
+type Mode = "following" | "discover" | "mutual_aid" | "tags";
 
 export function FeedView({
   dict,
@@ -43,12 +43,16 @@ export function FeedView({
   }, [mode]);
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   const tabs: { id: Mode; label: string }[] = [
     { id: "following", label: dict.feed.following },
     { id: "discover", label: dict.feed.discover },
+    { id: "tags", label: dict.feed.tags },
     { id: "mutual_aid", label: dict.feed.mutualAid },
   ];
 
@@ -85,6 +89,14 @@ export function FeedView({
         <p className="px-4 py-2 text-[12px] text-fg-muted border-b border-separator">
           Chronological from accounts you follow. No injected recommendations or
           paid content.
+        </p>
+      )}
+      {mode === "tags" && (
+        <p className="px-4 py-2 text-[12px] text-fg-muted border-b border-separator">
+          Chronological posts matching hashtags you follow.{" "}
+          <Link href="/settings#tags" className="text-accent hover:underline">
+            Manage tags
+          </Link>
         </p>
       )}
       {mode === "discover" && policyVersion && (
@@ -132,7 +144,9 @@ export function FeedView({
             ? dict.feed.emptyFollowing
             : mode === "discover"
               ? dict.feed.emptyDiscover
-              : "No mutual aid campaigns yet. Create one to get started."}
+              : mode === "tags"
+                ? dict.feed.emptyTags
+                : "No mutual aid campaigns yet. Create one to get started."}
         </div>
       )}
 

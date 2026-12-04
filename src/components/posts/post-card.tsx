@@ -13,6 +13,20 @@ import {
 import { cn } from "@/lib/utils/cn";
 import { formatDistanceToNow } from "date-fns";
 
+export type PollView = {
+  id: string;
+  question: string;
+  closed: boolean;
+  answers: Array<{
+    id: string;
+    answer: string;
+    voteCount: number;
+    position: number;
+  }>;
+  participationCount: number;
+  myVote: string | null;
+};
+
 export type PostView = {
   id: string;
   text: string;
@@ -39,6 +53,7 @@ export type PostView = {
   videoId?: string | null;
   campaignId?: string | null;
   pdfId?: string | null;
+  poll?: PollView | null;
   linkPreview?: {
     url: string;
     title?: string;
@@ -62,6 +77,7 @@ export function PostCard({
   const [cwRevealed, setCwRevealed] = useState(!post.contentWarning);
   const [whyOpen, setWhyOpen] = useState(false);
   const [whyText, setWhyText] = useState(why ?? "");
+  const [poll, setPoll] = useState(post.poll ?? null);
 
   async function toggleLike() {
     const res = await fetch(`/api/posts/${post.id}/like`, { method: "POST" });
@@ -201,6 +217,70 @@ export function PostCard({
                       className="w-full max-h-80 object-cover"
                     />
                   ))}
+                </div>
+              )}
+              {poll && (
+                <div className="mt-3 space-y-2">
+                  <p className="text-[15px] font-medium">{poll.question}</p>
+                  {poll.answers.map((a) => {
+                    const pct =
+                      poll.participationCount > 0
+                        ? Math.round((a.voteCount / poll.participationCount) * 100)
+                        : 0;
+                    const voted = poll.myVote === a.id;
+                    const showResults = Boolean(poll.myVote) || poll.closed;
+                    return (
+                      <button
+                        key={a.id}
+                        type="button"
+                        disabled={Boolean(poll.myVote) || poll.closed}
+                        onClick={async () => {
+                          const res = await fetch("/api/polls/vote", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              pollId: poll.id,
+                              answerId: a.id,
+                            }),
+                          });
+                          if (!res.ok) return;
+                          const data = await res.json();
+                          setPoll(data.poll);
+                          onChanged?.();
+                        }}
+                        className={cn(
+                          "relative w-full overflow-hidden rounded-xl border px-3 py-2.5 text-start text-[14px]",
+                          voted
+                            ? "border-accent"
+                            : "border-separator hover:bg-bg-hover",
+                          poll.closed || poll.myVote
+                            ? "cursor-default"
+                            : "cursor-pointer",
+                        )}
+                      >
+                        {showResults && (
+                          <span
+                            className="absolute inset-y-0 start-0 bg-accent/15"
+                            style={{ width: `${pct}%` }}
+                            aria-hidden
+                          />
+                        )}
+                        <span className="relative flex justify-between gap-2">
+                          <span>{a.answer}</span>
+                          {showResults && (
+                            <span className="tabular-nums text-fg-muted">
+                              {pct}%
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <p className="text-[12px] text-fg-muted">
+                    {poll.participationCount} vote
+                    {poll.participationCount === 1 ? "" : "s"}
+                    {poll.closed ? " · closed" : ""}
+                  </p>
                 </div>
               )}
               {post.linkPreview?.url && (

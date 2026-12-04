@@ -8,10 +8,11 @@ export async function GET(req: Request) {
   const mode = (url.searchParams.get("mode") ?? "following") as
     | "following"
     | "discover"
-    | "mutual_aid";
+    | "mutual_aid"
+    | "tags";
   const cursor = url.searchParams.get("cursor");
 
-  if (mode === "following" && !session?.user) {
+  if ((mode === "following" || mode === "tags") && !session?.user) {
     return NextResponse.json({ error: "auth_required" }, { status: 401 });
   }
 

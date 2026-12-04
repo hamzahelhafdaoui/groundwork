@@ -19,6 +19,40 @@ type MediaItem = {
   url: string;
 };
 
+type AspectOption = { id: string; name: string; memberCount: number };
+type DraftState = {
+  text: string;
+  parts: string[];
+  threadMode: boolean;
+  cw: string;
+};
+
+function loadDraft(): DraftState {
+  if (typeof window === "undefined") {
+    return { text: "", parts: [""], threadMode: false, cw: "" };
+  }
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY);
+    if (!raw) {
+      return { text: "", parts: [""], threadMode: false, cw: "" };
+    }
+    const d = JSON.parse(raw) as {
+      text?: string;
+      parts?: string[];
+      threadMode?: boolean;
+      cw?: string;
+    };
+    return {
+      text: d.text ?? "",
+      parts: d.parts?.length ? d.parts : [""],
+      threadMode: Boolean(d.threadMode),
+      cw: d.cw ?? "",
+    };
+  } catch {
+    return { text: "", parts: [""], threadMode: false, cw: "" };
+  }
+}
+
 export function Composer({
   replyToId,
   onPosted,
@@ -27,12 +61,18 @@ export function Composer({
   onPosted?: () => void;
 }) {
   const router = useRouter();
-  const [text, setText] = useState("");
-  const [threadMode, setThreadMode] = useState(false);
-  const [parts, setParts] = useState<string[]>([""]);
-  const [cw, setCw] = useState("");
-  const [showCw, setShowCw] = useState(false);
+  const draft = loadDraft();
+  const [text, setText] = useState(draft.text);
+  const [threadMode, setThreadMode] = useState(draft.threadMode);
+  const [parts, setParts] = useState<string[]>(draft.parts);
+  const [cw, setCw] = useState(draft.cw);
+  const [showCw, setShowCw] = useState(Boolean(draft.cw));
   const [audience, setAudience] = useState("public");
+  const [aspects, setAspects] = useState<AspectOption[]>([]);
+  const [selectedAspectIds, setSelectedAspectIds] = useState<string[]>([]);
+  const [showPoll, setShowPoll] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState("");
+  const [pollAnswers, setPollAnswers] = useState(["", ""]);
   const [media, setMedia] = useState<MediaItem[]>([]);
   const [status, setStatus] = useState<
     "idle" | "pending" | "success" | "failed"
@@ -40,43 +80,40 @@ export function Composer({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(DRAFT_KEY);
-      if (raw) {
-        const d = JSON.parse(raw) as {
-          text?: string;
-          parts?: string[];
-          threadMode?: boolean;
-          cw?: string;
-        };
-        if (d.text) setText(d.text);
-        if (d.parts) setParts(d.parts);
-        if (d.threadMode) setThreadMode(d.threadMode);
-        if (d.cw) {
-          setCw(d.cw);
-          setShowCw(true);
-        }
-      }
-    } catch {
-      /* ignore */
-    }
+    fetch("/api/aspects")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.aspects) setAspects(d.aspects);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
     const payload = JSON.stringify({ text, parts, threadMode, cw });
-    localStorage.setItem(DRAFT_KEY, payload);
+    window.localStorage.setItem(DRAFT_KEY, payload);
   }, [text, parts, threadMode, cw]);
 
   const count = useMemo(() => countPostCharacters(text), [text]);
   const remaining = LIMIT - count;
   const over = remaining < 0;
 
+  const pollPayload =
+    showPoll && pollQuestion.trim() && pollAnswers.filter((a) => a.trim()).length >= 2
+      ? {
+          question: pollQuestion.trim(),
+          answers: pollAnswers.map((a) => a.trim()).filter(Boolean),
+        }
+      : null;
+
   async function uploadImage(file: File) {
     if (media.length >= 4) return;
     const fd = new FormData();
     fd.append("file", file);
-    // Protected / followers-only posts must not land as public Blob URLs
-    if (audience === "protected" || audience === "followers") {
+    if (
+      audience === "protected" ||
+      audience === "followers" ||
+      audience === "aspects"
+    ) {
       fd.append("access", "private");
     }
     const res = await fetch("/api/media/upload", { method: "POST", body: fd });
@@ -101,9 +138,14 @@ export function Composer({
     setStatus("pending");
     setError(null);
     try {
+      if (audience === "aspects" && selectedAspectIds.length === 0) {
+        throw new Error("Pick at least one circle");
+      }
       const body = threadMode
         ? {
             audience,
+            aspectIds:
+              audience === "aspects" ? selectedAspectIds : undefined,
             thread: parts
               .map((p) => p.trim())
               .filter(Boolean)
@@ -115,9 +157,17 @@ export function Composer({
         : {
             text,
             audience,
+            aspectIds:
+              audience === "aspects" ? selectedAspectIds : undefined,
+            poll: pollPayload,
             contentWarning: showCw && cw ? cw : null,
             replyToId: replyToId ?? null,
-            media: media.map(({ url: _u, ...rest }) => rest),
+            media: media.map((item) => ({
+              storageKey: item.storageKey,
+              mimeType: item.mimeType,
+              byteSize: item.byteSize,
+              altText: item.altText,
+            })),
           };
 
       const res = await fetch("/api/posts", {
@@ -134,7 +184,10 @@ export function Composer({
       setParts([""]);
       setMedia([]);
       setCw("");
-      localStorage.removeItem(DRAFT_KEY);
+      setShowPoll(false);
+      setPollQuestion("");
+      setPollAnswers(["", ""]);
+      window.localStorage.removeItem(DRAFT_KEY);
       onPosted?.();
       router.push("/home");
       router.refresh();
@@ -144,9 +197,16 @@ export function Composer({
     }
   }
 
+  const canPost =
+    !over &&
+    status !== "pending" &&
+    (threadMode
+      ? parts.some((p) => p.trim())
+      : Boolean(text.trim()) || media.length > 0 || Boolean(pollPayload));
+
   return (
     <div className="px-4 py-3 composer-dock">
-      <div className="flex gap-2 mb-3">
+      <div className="flex gap-2 mb-3 flex-wrap">
         <button
           type="button"
           onClick={() => setThreadMode(false)}
@@ -180,8 +240,41 @@ export function Composer({
           <option value="public">Public</option>
           <option value="protected">Followers (protected)</option>
           <option value="mentioned">Mentioned only</option>
+          <option value="aspects">Circles</option>
         </select>
       </div>
+
+      {audience === "aspects" && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {aspects.length === 0 && (
+            <p className="text-[13px] text-fg-muted">
+              No circles yet — create them in Settings.
+            </p>
+          )}
+          {aspects.map((a) => {
+            const on = selectedAspectIds.includes(a.id);
+            return (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() =>
+                  setSelectedAspectIds((ids) =>
+                    on ? ids.filter((id) => id !== a.id) : [...ids, a.id],
+                  )
+                }
+                className={cn(
+                  "h-8 px-3 rounded-full border text-[13px]",
+                  on
+                    ? "border-accent text-accent"
+                    : "border-separator text-fg-muted",
+                )}
+              >
+                {a.name} ({a.memberCount})
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {!threadMode ? (
         <Textarea
@@ -236,6 +329,52 @@ export function Composer({
         />
       )}
 
+      {showPoll && !threadMode && (
+        <div className="mt-3 space-y-2 border border-separator rounded-xl p-3">
+          <input
+            value={pollQuestion}
+            onChange={(e) => setPollQuestion(e.target.value)}
+            placeholder="Poll question"
+            className="w-full h-10 rounded-lg border border-separator bg-black px-3 text-[14px]"
+          />
+          {pollAnswers.map((a, i) => (
+            <div key={i} className="flex gap-2">
+              <input
+                value={a}
+                onChange={(e) => {
+                  const next = [...pollAnswers];
+                  next[i] = e.target.value;
+                  setPollAnswers(next);
+                }}
+                placeholder={`Option ${i + 1}`}
+                className="flex-1 h-9 rounded-lg border border-separator bg-black px-3 text-[14px]"
+              />
+              {pollAnswers.length > 2 && (
+                <button
+                  type="button"
+                  className="text-fg-muted"
+                  aria-label="Remove option"
+                  onClick={() =>
+                    setPollAnswers(pollAnswers.filter((_, j) => j !== i))
+                  }
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          ))}
+          {pollAnswers.length < 8 && (
+            <button
+              type="button"
+              onClick={() => setPollAnswers([...pollAnswers, ""])}
+              className="text-[13px] text-accent"
+            >
+              + Add option
+            </button>
+          )}
+        </div>
+      )}
+
       {media.length > 0 && (
         <div className="mt-3 grid grid-cols-2 gap-2">
           {media.map((m, i) => (
@@ -281,6 +420,15 @@ export function Composer({
         >
           CW
         </button>
+        {!threadMode && (
+          <button
+            type="button"
+            onClick={() => setShowPoll((v) => !v)}
+            className="text-[13px] text-fg-muted hover:text-fg px-2 h-9"
+          >
+            Poll
+          </button>
+        )}
         <span
           className={cn(
             "ms-auto text-[13px] tabular-nums",
@@ -289,10 +437,7 @@ export function Composer({
         >
           {remaining}
         </span>
-        <Button
-          onClick={publish}
-          disabled={over || status === "pending" || (!threadMode && !text.trim() && media.length === 0)}
-        >
+        <Button onClick={publish} disabled={!canPost}>
           {status === "pending" ? "Publishing…" : "Post"}
         </Button>
       </div>

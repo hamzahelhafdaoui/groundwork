@@ -2,7 +2,13 @@ import { and, eq, or, inArray } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { blocks, follows, user } from "@/lib/db/schema";
 
-export type Audience = "public" | "protected" | "unlisted" | "followers" | "mentioned";
+export type Audience =
+  | "public"
+  | "protected"
+  | "unlisted"
+  | "followers"
+  | "mentioned"
+  | "aspects";
 
 export async function getBlockSets(viewerId: string | null) {
   if (!viewerId) {
@@ -95,7 +101,26 @@ export async function canViewAuthorContent(opts: {
     return false;
   }
 
+  // Diaspora-style aspects: membership checked via postAspects join
+  if (audience === "aspects") {
+    if (!viewerId) return false;
+    // postId must be supplied by caller through a follow-up check when available
+    return false;
+  }
+
   return false;
+}
+
+export async function canViewAspectPost(opts: {
+  viewerId: string | null;
+  authorId: string;
+  postId: string;
+}): Promise<boolean> {
+  if (!opts.viewerId) return false;
+  if (opts.viewerId === opts.authorId) return true;
+  if (await isBlockedEitherWay(opts.viewerId, opts.authorId)) return false;
+  const { viewerInPostAspects } = await import("@/lib/modules/aspects");
+  return viewerInPostAspects(opts.viewerId, opts.postId);
 }
 
 export async function getUsersByHandles(handles: string[]) {

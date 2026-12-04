@@ -7,25 +7,69 @@ import { authClient } from "@/lib/auth/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
+function persistLocaleCookie(next: string) {
+  Reflect.set(
+    window.document,
+    "cookie",
+    `gw_locale=${next};path=/;max-age=31536000;samesite=lax`,
+  );
+}
+
 export default function SettingsPage() {
   const router = useRouter();
   const [mutualAidShare, setMutualAidShare] = useState(20);
-  const [locale, setLocale] = useState("en");
+  const [locale, setLocale] = useState(
+    () =>
+      typeof window === "undefined"
+        ? "en"
+        : decodeURIComponent(
+            document.cookie.match(/(?:^|; )gw_locale=([^;]+)/)?.[1] ?? "en",
+          ),
+  );
   const [saved, setSaved] = useState(false);
   const [keywords, setKeywords] = useState<Array<{ id: string; keyword: string }>>(
     [],
   );
   const [newKeyword, setNewKeyword] = useState("");
+  const [aspects, setAspects] = useState<
+    Array<{
+      id: string;
+      name: string;
+      members: Array<{ id: string; handle: string; name: string }>;
+      memberCount: number;
+    }>
+  >([]);
+  const [newAspect, setNewAspect] = useState("");
+  const [memberHandle, setMemberHandle] = useState<Record<string, string>>({});
+  const [followedTags, setFollowedTags] = useState<Array<{ tag: string }>>([]);
+  const [newTag, setNewTag] = useState("");
+
+  async function reloadAspects() {
+    const r = await fetch("/api/aspects");
+    if (!r.ok) return;
+    const d = await r.json();
+    setAspects(d.aspects ?? []);
+  }
+
+  async function reloadTags() {
+    const r = await fetch("/api/tags/following");
+    if (!r.ok) return;
+    const d = await r.json();
+    setFollowedTags(d.tags ?? []);
+  }
 
   useEffect(() => {
-    const m = document.cookie.match(/(?:^|; )gw_locale=([^;]+)/);
-    if (m) setLocale(decodeURIComponent(m[1]!));
     fetch("/api/mutes")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.keywords) setKeywords(d.keywords);
       })
       .catch(() => {});
+    const timer = window.setTimeout(() => {
+      void reloadAspects();
+      void reloadTags();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   async function saveDiscover() {
@@ -48,7 +92,7 @@ export default function SettingsPage() {
   }
 
   function setLang(next: string) {
-    document.cookie = `gw_locale=${next};path=/;max-age=31536000;samesite=lax`;
+    persistLocaleCookie(next);
     setLocale(next);
     router.refresh();
   }
@@ -77,8 +121,8 @@ export default function SettingsPage() {
           </li>
           <li>
             <strong className="text-fg">Access-controlled:</strong> protected
-            account content, follower-only posts, private training membership,
-            campaign review documents.
+            account content, follower-only posts, circle (aspect) posts, private
+            training membership, campaign review documents.
           </li>
           <li>
             <strong className="text-fg">End-to-end encrypted:</strong> direct
@@ -130,6 +174,195 @@ export default function SettingsPage() {
         {saved && (
           <p className="text-[13px] text-success mt-2">Preferences saved.</p>
         )}
+      </section>
+
+      <section id="circles">
+        <h2 className="text-[16px] font-semibold">Circles</h2>
+        <p className="text-[13px] text-fg-muted mt-1">
+          Named contact lists for private posts (Diaspora-style aspects). Share
+          a post with selected circles instead of all followers.
+        </p>
+        <div className="mt-3 flex gap-2">
+          <Input
+            value={newAspect}
+            onChange={(e) => setNewAspect(e.target.value)}
+            placeholder="Circle name"
+            className="max-w-xs"
+          />
+          <Button
+            size="sm"
+            onClick={async () => {
+              const res = await fetch("/api/aspects", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name: newAspect }),
+              });
+              if (!res.ok) return;
+              setNewAspect("");
+              await reloadAspects();
+            }}
+          >
+            Create
+          </Button>
+        </div>
+        <ul className="mt-4 space-y-4">
+          {aspects.length === 0 && (
+            <li className="text-[13px] text-fg-muted">No circles yet.</li>
+          )}
+          {aspects.map((a) => (
+            <li key={a.id} className="border border-separator rounded-xl p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-medium text-[15px]">
+                  {a.name}{" "}
+                  <span className="text-fg-muted font-normal text-[13px]">
+                    · {a.memberCount} members
+                  </span>
+                </p>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={async () => {
+                    await fetch("/api/aspects", {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "delete",
+                        aspectId: a.id,
+                      }),
+                    });
+                    await reloadAspects();
+                  }}
+                >
+                  Delete
+                </Button>
+              </div>
+              <ul className="mt-2 space-y-1">
+                {a.members.map((m) => (
+                  <li
+                    key={m.id}
+                    className="flex items-center justify-between text-[13px] text-fg-secondary"
+                  >
+                    <span>
+                      {m.name} @{m.handle}
+                    </span>
+                    <button
+                      type="button"
+                      className="text-danger text-[12px]"
+                      onClick={async () => {
+                        await fetch("/api/aspects", {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            action: "remove_member",
+                            aspectId: a.id,
+                            memberId: m.id,
+                          }),
+                        });
+                        await reloadAspects();
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-2 flex gap-2">
+                <Input
+                  value={memberHandle[a.id] ?? ""}
+                  onChange={(e) =>
+                    setMemberHandle((h) => ({ ...h, [a.id]: e.target.value }))
+                  }
+                  placeholder="Add @handle"
+                  className="max-w-xs"
+                />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={async () => {
+                    const handle = (memberHandle[a.id] ?? "")
+                      .trim()
+                      .replace(/^@/, "");
+                    if (!handle) return;
+                    const lookup = await fetch(
+                      `/api/users/lookup?handle=${encodeURIComponent(handle)}`,
+                    );
+                    if (!lookup.ok) return;
+                    const u = await lookup.json();
+                    await fetch("/api/aspects", {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "add_member",
+                        aspectId: a.id,
+                        memberId: u.id,
+                      }),
+                    });
+                    setMemberHandle((h) => ({ ...h, [a.id]: "" }));
+                    await reloadAspects();
+                  }}
+                >
+                  Add
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section id="tags">
+        <h2 className="text-[16px] font-semibold">Followed tags</h2>
+        <p className="text-[13px] text-fg-muted mt-1">
+          Build a Tags timeline from public posts that use these hashtags.
+        </p>
+        <div className="mt-3 flex gap-2">
+          <Input
+            value={newTag}
+            onChange={(e) => setNewTag(e.target.value)}
+            placeholder="#community"
+            className="max-w-xs"
+          />
+          <Button
+            size="sm"
+            onClick={async () => {
+              const res = await fetch("/api/tags/following", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ tag: newTag }),
+              });
+              if (!res.ok) return;
+              setNewTag("");
+              await reloadTags();
+            }}
+          >
+            Follow
+          </Button>
+        </div>
+        <ul className="mt-3 space-y-2">
+          {followedTags.length === 0 && (
+            <li className="text-[13px] text-fg-muted">No followed tags yet.</li>
+          )}
+          {followedTags.map((t) => (
+            <li
+              key={t.tag}
+              className="flex items-center justify-between text-[14px] border-b border-separator py-2"
+            >
+              <span>#{t.tag}</span>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={async () => {
+                  await fetch(
+                    `/api/tags/following?tag=${encodeURIComponent(t.tag)}`,
+                    { method: "DELETE" },
+                  );
+                  await reloadTags();
+                }}
+              >
+                Unfollow
+              </Button>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section id="mutes">

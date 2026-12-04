@@ -7,6 +7,14 @@ import { assertRateLimit } from "@/lib/rate-limit";
 const createSchema = z.object({
   text: z.string().default(""),
   audience: z.string().default("public"),
+  aspectIds: z.array(z.string()).max(20).optional(),
+  poll: z
+    .object({
+      question: z.string().min(1).max(280),
+      answers: z.array(z.string().min(1).max(120)).min(2).max(8),
+    })
+    .nullable()
+    .optional(),
   contentWarning: z.string().nullable().optional(),
   replyToId: z.string().nullable().optional(),
   quoteOfId: z.string().nullable().optional(),
@@ -55,6 +63,8 @@ export async function POST(req: Request) {
       authorId: session.user.id,
       text: body.text,
       audience: body.audience,
+      aspectIds: body.aspectIds,
+      poll: body.poll,
       contentWarning: body.contentWarning,
       replyToId: body.replyToId,
       quoteOfId: body.quoteOfId,
