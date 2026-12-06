@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { newId } from "@/lib/db/ids";
 import {
+  bookmarks,
   drafts,
   hashtags,
   likes,
@@ -304,11 +305,29 @@ export async function getPostById(id: string, viewerId: string | null) {
     .where(eq(postMedia.postId, post.id));
 
   let likedByViewer = false;
+  let repostedByViewer = false;
+  let bookmarkedByViewer = false;
   if (viewerId) {
     const like = await db.query.likes.findFirst({
       where: and(eq(likes.userId, viewerId), eq(likes.postId, post.id)),
     });
     likedByViewer = Boolean(like);
+
+    const targetId = post.isRepost && post.repostOfId ? post.repostOfId : post.id;
+    const myRepost = await db.query.posts.findFirst({
+      where: and(
+        eq(posts.authorId, viewerId),
+        eq(posts.isRepost, true),
+        eq(posts.repostOfId, targetId),
+        isNull(posts.deletedAt),
+      ),
+    });
+    repostedByViewer = Boolean(myRepost);
+
+    const bookmark = await db.query.bookmarks.findFirst({
+      where: and(eq(bookmarks.userId, viewerId), eq(bookmarks.postId, post.id)),
+    });
+    bookmarkedByViewer = Boolean(bookmark);
   }
 
   const { getPollByPostId } = await import("@/lib/modules/polls");
@@ -325,6 +344,8 @@ export async function getPostById(id: string, viewerId: string | null) {
     },
     media,
     likedByViewer,
+    repostedByViewer,
+    bookmarkedByViewer,
     poll,
   };
 }
@@ -397,15 +418,39 @@ export async function getFollowingFeed(
   return { items, nextCursor, mode: "following" as const };
 }
 
-export async function toggleLike(userId: string, postId: string) {
+async function readLikeCount(postId: string) {
+  const row = await db.query.posts.findFirst({
+    where: eq(posts.id, postId),
+    columns: { likeCount: true, repostCount: true, bookmarkCount: true },
+  });
+  return {
+    likeCount: row?.likeCount ?? 0,
+    repostCount: row?.repostCount ?? 0,
+    bookmarkCount: row?.bookmarkCount ?? 0,
+  };
+}
+
+/** Mastodon-style favourite toggle: idempotent + returns authoritative counts */
+export async function toggleLike(
+  userId: string,
+  postId: string,
+  desired?: boolean,
+) {
   const post = await getPostById(postId, userId);
   if (!post) throw new Error("NOT_FOUND");
 
   const existing = await db.query.likes.findFirst({
     where: and(eq(likes.userId, userId), eq(likes.postId, postId)),
   });
+  const currentlyLiked = Boolean(existing);
+  const shouldLike = desired ?? !currentlyLiked;
 
-  if (existing) {
+  if (shouldLike === currentlyLiked) {
+    const counts = await readLikeCount(postId);
+    return { liked: currentlyLiked, ...counts };
+  }
+
+  if (!shouldLike) {
     await db
       .delete(likes)
       .where(and(eq(likes.userId, userId), eq(likes.postId, postId)));
@@ -413,24 +458,152 @@ export async function toggleLike(userId: string, postId: string) {
       .update(posts)
       .set({ likeCount: sql`GREATEST(${posts.likeCount} - 1, 0)` })
       .where(eq(posts.id, postId));
-    return { liked: false };
+    const counts = await readLikeCount(postId);
+    return { liked: false, ...counts };
   }
 
-  await db.insert(likes).values({ userId, postId });
-  await db
-    .update(posts)
-    .set({ likeCount: sql`${posts.likeCount} + 1` })
-    .where(eq(posts.id, postId));
+  const inserted = await db
+    .insert(likes)
+    .values({ userId, postId })
+    .onConflictDoNothing()
+    .returning({ userId: likes.userId });
 
-  if (post.authorId !== userId) {
+  if (inserted.length) {
+    await db
+      .update(posts)
+      .set({ likeCount: sql`${posts.likeCount} + 1` })
+      .where(eq(posts.id, postId));
+
+    if (post.authorId !== userId) {
+      await db.insert(notifications).values({
+        id: newId("notif"),
+        userId: post.authorId,
+        actorId: userId,
+        type: "like",
+        body: "liked your post",
+        postId,
+      });
+    }
+  }
+
+  const counts = await readLikeCount(postId);
+  return { liked: true, ...counts };
+}
+
+/**
+ * Mastodon-style reblog toggle: one live repost per user/target.
+ * Reposting a repost resolves to the original (Diaspora/Mastodon pattern).
+ */
+export async function toggleRepost(
+  userId: string,
+  postId: string,
+  desired?: boolean,
+) {
+  const original = await getPostById(postId, userId);
+  if (!original) throw new Error("NOT_FOUND");
+
+  const targetId =
+    original.isRepost && original.repostOfId
+      ? original.repostOfId
+      : original.id;
+
+  const existing = await db.query.posts.findFirst({
+    where: and(
+      eq(posts.authorId, userId),
+      eq(posts.isRepost, true),
+      eq(posts.repostOfId, targetId),
+      isNull(posts.deletedAt),
+    ),
+  });
+  const currentlyReposted = Boolean(existing);
+  const shouldRepost = desired ?? !currentlyReposted;
+
+  if (shouldRepost === currentlyReposted) {
+    const counts = await readLikeCount(targetId);
+    return {
+      reposted: currentlyReposted,
+      repostId: existing?.id ?? null,
+      ...counts,
+    };
+  }
+
+  if (!shouldRepost && existing) {
+    await db
+      .update(posts)
+      .set({ deletedAt: new Date(), updatedAt: new Date() })
+      .where(eq(posts.id, existing.id));
+    await db
+      .update(posts)
+      .set({ repostCount: sql`GREATEST(${posts.repostCount} - 1, 0)` })
+      .where(eq(posts.id, targetId));
+    const counts = await readLikeCount(targetId);
+    return { reposted: false, repostId: null, ...counts };
+  }
+
+  const created = await createPost({
+    authorId: userId,
+    text: "",
+    isRepost: true,
+    repostOfId: targetId,
+  });
+
+  if (original.authorId !== userId) {
     await db.insert(notifications).values({
       id: newId("notif"),
-      userId: post.authorId,
+      userId: original.authorId,
       actorId: userId,
-      type: "like",
-      body: "liked your post",
-      postId,
+      type: "repost",
+      body: "reposted your post",
+      postId: targetId,
     });
   }
-  return { liked: true };
+
+  const counts = await readLikeCount(targetId);
+  return {
+    reposted: true,
+    repostId: created?.id ?? null,
+    ...counts,
+  };
+}
+
+export async function toggleBookmark(
+  userId: string,
+  postId: string,
+  desired?: boolean,
+) {
+  const post = await getPostById(postId, userId);
+  if (!post) throw new Error("NOT_FOUND");
+
+  const existing = await db.query.bookmarks.findFirst({
+    where: and(eq(bookmarks.userId, userId), eq(bookmarks.postId, postId)),
+  });
+  const currentlyBookmarked = Boolean(existing);
+  const shouldBookmark = desired ?? !currentlyBookmarked;
+
+  if (shouldBookmark === currentlyBookmarked) {
+    const counts = await readLikeCount(postId);
+    return { bookmarked: currentlyBookmarked, ...counts };
+  }
+
+  if (!shouldBookmark && existing) {
+    await db.delete(bookmarks).where(eq(bookmarks.id, existing.id));
+    await db
+      .update(posts)
+      .set({ bookmarkCount: sql`GREATEST(${posts.bookmarkCount} - 1, 0)` })
+      .where(eq(posts.id, postId));
+    const counts = await readLikeCount(postId);
+    return { bookmarked: false, ...counts };
+  }
+
+  await db.insert(bookmarks).values({
+    id: newId("bm"),
+    userId,
+    postId,
+  });
+  await db
+    .update(posts)
+    .set({ bookmarkCount: sql`${posts.bookmarkCount} + 1` })
+    .where(eq(posts.id, postId));
+  const counts = await readLikeCount(postId);
+  return { bookmarked: true, ...counts };
 }

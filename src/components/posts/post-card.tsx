@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { formatDistanceToNow } from "date-fns";
+import { useToggleMutationQueue } from "@/lib/hooks/use-toggle-mutation-queue";
 
 export type PollView = {
   id: string;
@@ -34,8 +35,11 @@ export type PostView = {
   likeCount: number;
   replyCount: number;
   repostCount: number;
+  bookmarkCount?: number;
   contentWarning?: string | null;
   likedByViewer?: boolean;
+  repostedByViewer?: boolean;
+  bookmarkedByViewer?: boolean;
   isRepost?: boolean;
   quoteOfId?: string | null;
   author: {
@@ -63,6 +67,10 @@ export type PostView = {
   } | null;
 };
 
+type LikeState = { liked: boolean; likeCount: number };
+type RepostState = { reposted: boolean; repostCount: number };
+type BookmarkState = { bookmarked: boolean };
+
 export function PostCard({
   post,
   why,
@@ -74,35 +82,146 @@ export function PostCard({
 }) {
   const [liked, setLiked] = useState(Boolean(post.likedByViewer));
   const [likeCount, setLikeCount] = useState(post.likeCount);
+  const [reposted, setReposted] = useState(Boolean(post.repostedByViewer));
+  const [repostCount, setRepostCount] = useState(post.repostCount);
+  const [bookmarked, setBookmarked] = useState(Boolean(post.bookmarkedByViewer));
   const [cwRevealed, setCwRevealed] = useState(!post.contentWarning);
   const [whyOpen, setWhyOpen] = useState(false);
   const [whyText, setWhyText] = useState(why ?? "");
   const [poll, setPoll] = useState(post.poll ?? null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [shareHint, setShareHint] = useState<string | null>(null);
+  const [syncedFrom, setSyncedFrom] = useState({
+    id: post.id,
+    likedByViewer: Boolean(post.likedByViewer),
+    likeCount: post.likeCount,
+    repostedByViewer: Boolean(post.repostedByViewer),
+    repostCount: post.repostCount,
+    bookmarkedByViewer: Boolean(post.bookmarkedByViewer),
+    pollId: post.poll?.id ?? null,
+  });
+
+  // Align local optimistic state when the parent feeds a newer server snapshot
+  if (
+    post.id !== syncedFrom.id ||
+    Boolean(post.likedByViewer) !== syncedFrom.likedByViewer ||
+    post.likeCount !== syncedFrom.likeCount ||
+    Boolean(post.repostedByViewer) !== syncedFrom.repostedByViewer ||
+    post.repostCount !== syncedFrom.repostCount ||
+    Boolean(post.bookmarkedByViewer) !== syncedFrom.bookmarkedByViewer ||
+    (post.poll?.id ?? null) !== syncedFrom.pollId
+  ) {
+    setSyncedFrom({
+      id: post.id,
+      likedByViewer: Boolean(post.likedByViewer),
+      likeCount: post.likeCount,
+      repostedByViewer: Boolean(post.repostedByViewer),
+      repostCount: post.repostCount,
+      bookmarkedByViewer: Boolean(post.bookmarkedByViewer),
+      pollId: post.poll?.id ?? null,
+    });
+    setLiked(Boolean(post.likedByViewer));
+    setLikeCount(post.likeCount);
+    setReposted(Boolean(post.repostedByViewer));
+    setRepostCount(post.repostCount);
+    setBookmarked(Boolean(post.bookmarkedByViewer));
+    setPoll(post.poll ?? null);
+  }
+
+  const queueLike = useToggleMutationQueue<LikeState>({
+    initialState: { liked, likeCount },
+    runMutation: async (_prev, nextIsOn) => {
+      const res = await fetch(`/api/posts/${post.id}/like`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ liked: nextIsOn }),
+      });
+      if (!res.ok) throw new Error("like_failed");
+      const data = (await res.json()) as LikeState;
+      return { liked: data.liked, likeCount: data.likeCount };
+    },
+    onSuccess: (final) => {
+      setLiked(final.liked);
+      setLikeCount(final.likeCount);
+    },
+  });
+
+  const queueRepost = useToggleMutationQueue<RepostState>({
+    initialState: { reposted, repostCount },
+    runMutation: async (_prev, nextIsOn) => {
+      const res = await fetch(`/api/posts/${post.id}/repost`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reposted: nextIsOn }),
+      });
+      if (!res.ok) throw new Error("repost_failed");
+      const data = (await res.json()) as RepostState;
+      return { reposted: data.reposted, repostCount: data.repostCount };
+    },
+    onSuccess: (final) => {
+      setReposted(final.reposted);
+      setRepostCount(final.repostCount);
+    },
+  });
+
+  const queueBookmark = useToggleMutationQueue<BookmarkState>({
+    initialState: { bookmarked },
+    runMutation: async (_prev, nextIsOn) => {
+      const res = await fetch("/api/bookmarks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postId: post.id, bookmarked: nextIsOn }),
+      });
+      if (!res.ok) throw new Error("bookmark_failed");
+      const data = (await res.json()) as { bookmarked: boolean };
+      return { bookmarked: data.bookmarked };
+    },
+    onSuccess: (final) => {
+      setBookmarked(final.bookmarked);
+    },
+  });
 
   async function toggleLike() {
-    const res = await fetch(`/api/posts/${post.id}/like`, { method: "POST" });
-    if (!res.ok) return;
-    const data = await res.json();
-    setLiked(data.liked);
-    setLikeCount((c) => (data.liked ? c + 1 : Math.max(0, c - 1)));
-    onChanged?.();
+    setActionError(null);
+    const next = !liked;
+    setLiked(next);
+    setLikeCount((c) => Math.max(0, c + (next ? 1 : -1)));
+    try {
+      await queueLike(next);
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return;
+      setLiked(!next);
+      setLikeCount((c) => Math.max(0, c + (next ? -1 : 1)));
+      setActionError("Couldn’t update like");
+    }
   }
 
-  async function repost() {
-    await fetch(`/api/posts/${post.id}/repost`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    onChanged?.();
+  async function toggleRepost() {
+    setActionError(null);
+    const next = !reposted;
+    setReposted(next);
+    setRepostCount((c) => Math.max(0, c + (next ? 1 : -1)));
+    try {
+      await queueRepost(next);
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return;
+      setReposted(!next);
+      setRepostCount((c) => Math.max(0, c + (next ? -1 : 1)));
+      setActionError("Couldn’t update repost");
+    }
   }
 
-  async function bookmark() {
-    await fetch("/api/bookmarks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ postId: post.id }),
-    });
+  async function toggleBookmark() {
+    setActionError(null);
+    const next = !bookmarked;
+    setBookmarked(next);
+    try {
+      await queueBookmark(next);
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return;
+      setBookmarked(!next);
+      setActionError("Couldn’t update bookmark");
+    }
   }
 
   async function showWhy() {
@@ -140,6 +259,28 @@ export function PostCard({
       }),
     });
     onChanged?.();
+  }
+
+  async function sharePost() {
+    const url =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/posts/${post.id}`
+        : `/posts/${post.id}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `${post.author.name} on Groundwork`,
+          text: post.text?.slice(0, 140) || undefined,
+          url,
+        });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      setShareHint("Link copied");
+      window.setTimeout(() => setShareHint(null), 1500);
+    } catch {
+      setShareHint(null);
+    }
   }
 
   const created =
@@ -225,7 +366,9 @@ export function PostCard({
                   {poll.answers.map((a) => {
                     const pct =
                       poll.participationCount > 0
-                        ? Math.round((a.voteCount / poll.participationCount) * 100)
+                        ? Math.round(
+                            (a.voteCount / poll.participationCount) * 100,
+                          )
                         : 0;
                     const voted = poll.myVote === a.id;
                     const showResults = Boolean(poll.myVote) || poll.closed;
@@ -246,7 +389,6 @@ export function PostCard({
                           if (!res.ok) return;
                           const data = await res.json();
                           setPoll(data.poll);
-                          onChanged?.();
                         }}
                         className={cn(
                           "relative w-full overflow-hidden rounded-xl border px-3 py-2.5 text-start text-[14px]",
@@ -365,12 +507,16 @@ export function PostCard({
             </Link>
             <button
               type="button"
-              onClick={repost}
-              className="flex items-center gap-1.5 touch-target hover:text-success"
-              aria-label="Repost"
+              onClick={toggleRepost}
+              className={cn(
+                "flex items-center gap-1.5 touch-target hover:text-success",
+                reposted && "text-success",
+              )}
+              aria-label={reposted ? "Undo repost" : "Repost"}
+              aria-pressed={reposted}
             >
               <Repeat2 className="h-[18px] w-[18px]" />
-              <span className="text-[13px]">{post.repostCount || ""}</span>
+              <span className="text-[13px]">{repostCount || ""}</span>
             </button>
             <button
               type="button"
@@ -390,11 +536,18 @@ export function PostCard({
             </button>
             <button
               type="button"
-              onClick={bookmark}
-              className="touch-target hover:text-accent"
-              aria-label="Bookmark"
+              onClick={toggleBookmark}
+              className={cn(
+                "touch-target hover:text-accent",
+                bookmarked && "text-accent",
+              )}
+              aria-label={bookmarked ? "Remove bookmark" : "Bookmark"}
+              aria-pressed={bookmarked}
             >
-              <Bookmark className="h-[18px] w-[18px]" />
+              <Bookmark
+                className="h-[18px] w-[18px]"
+                fill={bookmarked ? "currentColor" : "none"}
+              />
             </button>
             <button
               type="button"
@@ -406,12 +559,25 @@ export function PostCard({
             </button>
             <button
               type="button"
+              onClick={sharePost}
               className="touch-target hover:text-accent"
               aria-label="Share"
             >
               <Share className="h-[18px] w-[18px]" />
             </button>
           </div>
+
+          {(actionError || shareHint) && (
+            <p
+              className={cn(
+                "mt-2 text-[12px]",
+                actionError ? "text-danger" : "text-fg-muted",
+              )}
+              role="status"
+            >
+              {actionError ?? shareHint}
+            </p>
+          )}
 
           {whyOpen && whyText && (
             <div className="mt-2 rounded-xl border border-separator p-3 text-[13px] text-fg-secondary leading-relaxed">

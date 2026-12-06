@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getSession } from "@/lib/auth/session";
-import { createPost, getPostById } from "@/lib/modules/posts";
+import { createPost, getPostById, toggleRepost } from "@/lib/modules/posts";
+
+const bodySchema = z.object({
+  quoteText: z.string().optional(),
+  reposted: z.boolean().optional(),
+});
 
 export async function POST(
   req: Request,
@@ -16,9 +22,7 @@ export async function POST(
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  const body = (await req.json().catch(() => ({}))) as {
-    quoteText?: string;
-  };
+  const body = bodySchema.parse(await req.json().catch(() => ({})));
 
   if (body.quoteText && body.quoteText.trim()) {
     const post = await createPost({
@@ -29,11 +33,11 @@ export async function POST(
     return NextResponse.json({ post }, { status: 201 });
   }
 
-  const post = await createPost({
-    authorId: session.user.id,
-    text: "",
-    isRepost: true,
-    repostOfId: id,
-  });
-  return NextResponse.json({ post }, { status: 201 });
+  try {
+    const result = await toggleRepost(session.user.id, id, body.reposted);
+    return NextResponse.json(result);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "error";
+    return NextResponse.json({ error: msg }, { status: 400 });
+  }
 }

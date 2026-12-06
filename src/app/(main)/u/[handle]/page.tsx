@@ -27,6 +27,7 @@ export default function ProfilePage() {
   const [items, setItems] = useState<unknown[]>([]);
   const [locked, setLocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [followBusy, setFollowBusy] = useState(false);
 
   async function load(nextTab = tab) {
     const res = await fetch(`/api/users/${handle}?tab=${nextTab}`);
@@ -41,18 +42,60 @@ export default function ProfilePage() {
   }
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handle]);
 
   async function follow() {
-    await fetch(`/api/users/${handle}/follow`, { method: "POST" });
-    void load();
+    if (followBusy || !profile) return;
+    setFollowBusy(true);
+    const previous = profile.followStatus;
+    setProfile({
+      ...profile,
+      followStatus:
+        profile.visibility === "protected" ? "pending" : "accepted",
+    });
+    try {
+      const res = await fetch(`/api/users/${handle}/follow`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error("follow_failed");
+      const data = await res.json().catch(() => ({}));
+      setProfile((p) =>
+        p
+          ? {
+              ...p,
+              followStatus:
+                (data.status as string | undefined) ??
+                (p.visibility === "protected" ? "pending" : "accepted"),
+            }
+          : p,
+      );
+    } catch {
+      setProfile((p) => (p ? { ...p, followStatus: previous } : p));
+    } finally {
+      setFollowBusy(false);
+    }
   }
 
   async function unfollow() {
-    await fetch(`/api/users/${handle}/follow`, { method: "DELETE" });
-    void load();
+    if (followBusy || !profile) return;
+    setFollowBusy(true);
+    const previous = profile.followStatus;
+    setProfile({ ...profile, followStatus: null });
+    try {
+      const res = await fetch(`/api/users/${handle}/follow`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("unfollow_failed");
+    } catch {
+      setProfile((p) => (p ? { ...p, followStatus: previous } : p));
+    } finally {
+      setFollowBusy(false);
+    }
   }
 
   async function block() {
@@ -112,19 +155,34 @@ export default function ProfilePage() {
             {!profile.isSelf && (
               <>
                 {profile.followStatus === "accepted" ? (
-                  <Button size="sm" variant="secondary" onClick={unfollow}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={unfollow}
+                    disabled={followBusy}
+                  >
                     Following
                   </Button>
                 ) : profile.followStatus === "pending" ? (
-                  <Button size="sm" variant="secondary" disabled>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={unfollow}
+                    disabled={followBusy}
+                  >
                     Requested
                   </Button>
                 ) : (
-                  <Button size="sm" onClick={follow}>
+                  <Button size="sm" onClick={follow} disabled={followBusy}>
                     Follow
                   </Button>
                 )}
-                <Button size="sm" variant="ghost" onClick={block}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={block}
+                  disabled={followBusy}
+                >
                   Block
                 </Button>
               </>
